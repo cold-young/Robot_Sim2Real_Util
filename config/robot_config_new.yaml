@@ -1,0 +1,167 @@
+# KISTAR Hand Robot Configuration for PD Calibration
+# Joint order follows simulation convention
+# ROM from URDF: kistar_hand/kistar_hand.urdf
+# URDF effort_limit=0.2, velocity_limit=6.283 rad/s
+
+robot_config:
+  n_joints: 16
+  control_freq_hz: 67        # ~15ms interval
+  recording_rate_hz: 100
+
+  # Joint remapping between sim and real
+  joint_remapping:
+    s2r: [3, 7, 11, 15, 0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14]
+    r2s: [4, 8, 12, 0, 5, 9, 13, 1, 6, 10, 14, 2, 7, 11, 15, 3]
+
+  # Joint definitions (sim order)
+  # ROM values from URDF (kistar_hand.urdf)
+  joints:
+    # Index finger
+    - name: "index_joint_0"       # abduction/adduction
+      home_position_rad: 0.0
+      rom_min_rad: -0.261799      # -15 deg
+      rom_max_rad: 0.261799       # +15 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "index_joint_1"       # MCP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "index_joint_2"       # PIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "index_joint_3"       # DIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    # Middle finger
+    - name: "middle_joint_0"      # abduction/adduction
+      home_position_rad: 0.0
+      rom_min_rad: -0.261799      # -15 deg
+      rom_max_rad: 0.261799       # +15 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "middle_joint_1"      # MCP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "middle_joint_2"      # PIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "middle_joint_3"      # DIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    # Ring finger
+    - name: "ring_joint_0"        # abduction/adduction
+      home_position_rad: 0.0
+      rom_min_rad: -0.261799      # -15 deg
+      rom_max_rad: 0.261799       # +15 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "ring_joint_1"        # MCP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "ring_joint_2"        # PIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "ring_joint_3"        # DIP flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    # Thumb
+    - name: "thumb_joint_0"       # thumb abduction
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "thumb_joint_1"       # thumb opposition
+      home_position_rad: 0.0
+      rom_min_rad: -1.5708        # -90 deg
+      rom_max_rad: 1.5708         # +90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "thumb_joint_2"       # thumb flexion
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+    - name: "thumb_joint_3"       # thumb DIP
+      home_position_rad: 0.0
+      rom_min_rad: 0.0
+      rom_max_rad: 1.5708         # 90 deg
+      Kp_search_range: [0.5, 20.0]
+      Kd_search_range: [0.01, 2.0]
+
+  # Trajectory generation parameters
+  trajectory_params:
+    step_large_ratio: 0.4       # ROM의 40%
+    step_small_ratio: 0.15      # ROM의 15%
+    sine_amplitude_ratio: 0.2   # ROM의 20%
+    sine_frequencies_hz: [0.25, 0.5, 1.0, 2.0, 3.0, 5.0]
+    hold_time_s: 3.0
+    settle_time_s: 2.0
+    step_repeat: 3
+    min_sine_cycles: 5
+    min_sine_duration_s: 3.0
+    multi_joint_transition_s: 2.0
+    multi_joint_hold_s: 1.0
+    multi_joint_n_random_poses: 10
+
+  # Real robot communication
+  real_robot:
+    server_ip: "IP"
+    udp_port: PORT
+    frame_interval_ms: 15
+    # Encoder conversion: raw_value * scale_factor / PI * SCALE_FACTOR
+    encoder_scale_factor: 4096
+    encoder_scale_factor2: 2.145
+    encoder_scale_factor3: 1.1
+    joint_angle_scale: 0.000383495  # 1/8192 * pi
+
+  # Current simulation PD settings (baseline)
+  current_sim_pd:
+    stiffness: 3.0
+    damping: 0.1
+    friction: 0.01
+    effort_limit: 5.0
+    velocity_limit: 4.0
