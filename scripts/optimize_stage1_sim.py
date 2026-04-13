@@ -39,6 +39,7 @@ parser.add_argument("--real_data", type=str, required=True, help="Real robot dat
 parser.add_argument("--config", type=str, default="config/robot_config.yaml")
 parser.add_argument("--output", type=str, default="data/results/stage1_pd.json")
 parser.add_argument("--n_grid", type=int, default=10, help="Grid resolution per axis")
+parser.add_argument("--max_seg_frames", type=int, default=500, help="Max frames per segment")
 parser.add_argument("--joints", type=int, nargs="*", default=None)
 parser.add_argument("--sim_dt", type=float, default=1.0 / 120.0)
 parser.add_argument("--control_dt", type=float, default=0.01)
@@ -76,7 +77,7 @@ def load_config(config_path):
 def build_joint_mapping(config_joint_names: list[str], sim_joint_names: list[str]):
     """
     Build mapping between config joint order and sim joint order.
-    Config order: index_0~3, middle_0~3, ring_0~3, thumb_0~3 (finger-grouped)
+    Config order: thumb_0~3, index_0~3, middle_0~3, ring_0~3  (finger-grouped)
     Sim order:    index_0, middle_0, ring_0, thumb_0, index_1, ... (joint-number-grouped)
     Returns:
         config_to_sim: config[i] -> sim[config_to_sim[i]]
@@ -125,7 +126,15 @@ def remap_sim_to_config(data: np.ndarray, sim_to_config: list[int]) -> np.ndarra
         return result
 
 def load_real_data(hdf5_path):
+    """Load real-robot data. After collect_real_data.py's joint-order fix the
+    HDF5 target/actual are both saved in **config order**; warn otherwise."""
     with h5py.File(hdf5_path, "r") as f:
+        joint_order = f.attrs.get("joint_order", "unknown")
+        if isinstance(joint_order, bytes):
+            joint_order = joint_order.decode()
+        if joint_order != "config":
+            print(f"[WARNING] real_data joint_order='{joint_order}' (expected 'config'). "
+                  f"Re-collect with updated collect_real_data.py if old data.")
         if "mean" in f:
             target = f["mean/target_position"][:]
             actual = f["mean/actual_position"][:]
@@ -137,38 +146,29 @@ def load_real_data(hdf5_path):
             actual = f["actual_position"][:]
     return target, actual
 
-def extract_joint_segments(target, joint_idx, settle_frames=200, min_segment_len=100):
-    """Extract step response segments for a specific joint from the trajectory."""
+def extract_joint_segments(target, joint_idx, settle_frames=100, min_segment_len=100):
+    """Extract step response segment for a specific joint from the TARGET trajectory.
+
+    Finds where this joint's target deviates from home, including settle frames before
+    the first step for initial condition context.
+    """
     joint_traj = target[:, joint_idx]
     home = joint_traj[0]
 
-    # Find regions where this joint is active (not at home)
-    active = np.abs(joint_traj - home) > 0.005
-    segments = []
-    in_seg = False
-    start = 0
+    # Find first and last frame where target deviates from home
+    active = np.where(np.abs(joint_traj - home) > 0.005)[0]
 
-    for i in range(len(active)):
-        if active[i] and not in_seg:
-            start = max(0, i - settle_frames)  # Include settle before step
-            in_seg = True
-        elif not active[i] and in_seg:
-            # Check if this is a sustained return to home
-            if i + settle_frames < len(active) and not any(active[i:i + settle_frames]):
-                end = min(len(active), i + settle_frames)
-                if end - start >= min_segment_len:
-                    segments.append((start, end))
-                in_seg = False
+    if len(active) == 0:
+        return [(0, min(500, len(joint_traj)))]
 
-    if in_seg:
-        end = len(active)
-        if end - start >= min_segment_len:
-            segments.append((start, end))
+    first_active = active[0]
+    last_active = active[-1]
 
-    # If no segments found, return the full trajectory for this joint
-    if not segments:
-        return [(0, len(joint_traj))]
-    return segments
+    # Include settle_frames before first step, and after last step
+    start = max(0, first_active - settle_frames)
+    end = min(len(joint_traj), last_active + settle_frames)
+
+    return [(start, end)]
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -260,16 +260,13 @@ def run_trajectory_segment(
 
 
 def set_pd_gains(hand: Articulation, kp_all: list[float], kd_all: list[float], device: str):
-    """Set per-joint PD gains on the actuator."""
-    n_joints = len(kp_all)
-    kp_tensor = torch.tensor(kp_all, dtype=torch.float32, device=device).unsqueeze(0)
-    kd_tensor = torch.tensor(kd_all, dtype=torch.float32, device=device).unsqueeze(0)
+    """Set per-joint PD gains directly into PhysX simulation."""
+    kp_tensor = torch.tensor([kp_all], dtype=torch.float32, device=device)
+    kd_tensor = torch.tensor([kd_all], dtype=torch.float32, device=device)
 
-    actuator = hand.actuators["fingers"]
-    if hasattr(actuator, "stiffness"):
-        actuator.stiffness[:] = kp_tensor
-    if hasattr(actuator, "damping"):
-        actuator.damping[:] = kd_tensor
+    # Write directly to PhysX (not just internal buffers)
+    hand.write_joint_stiffness_to_sim(kp_tensor)
+    hand.write_joint_damping_to_sim(kd_tensor)
 
 
 def compute_loss(real_actual, sim_actual, joint_idx):
@@ -328,11 +325,12 @@ def main():
     print(f"config_to_sim: {config_to_sim}")
     print(f"sim_to_config: {sim_to_config}")
 
-    # Remap real data from config order to sim order
-    # (trajectory generator and real robot data are in config order)
+    # Both real_target and real_actual are in CONFIG order (per
+    # collect_real_data.py convention). Remap both to sim order so we can
+    # compare directly against simulation output on a per-sim-joint basis.
     real_target_sim = remap_config_to_sim(real_target, config_to_sim)
     real_actual_sim = remap_config_to_sim(real_actual, config_to_sim)
-    print(f"Remapped real data to sim joint order")
+    print(f"Remapped real data (config→sim joint order)")
 
     # Default PD gains
     default_kp = robot_cfg["current_sim_pd"]["stiffness"]
@@ -355,6 +353,10 @@ def main():
         segments = extract_joint_segments(real_target, ji)
         # Use the first segment (first repetition) for speed
         seg_start, seg_end = segments[0] if segments else (0, min(3000, len(real_target)))
+        # Limit segment length for speed
+        max_frames = args_cli.max_seg_frames
+        if seg_end - seg_start > max_frames:
+            seg_end = seg_start + max_frames
         # Use sim-order data for the segment
         target_seg = real_target_sim[seg_start:seg_end]
         real_seg = real_actual_sim[seg_start:seg_end]

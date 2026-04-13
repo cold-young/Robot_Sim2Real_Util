@@ -12,6 +12,7 @@ robot_config:
   joint_remapping:
     s2r: [3, 7, 11, 15, 0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14]
     r2s: [4, 8, 12, 0, 5, 9, 13, 1, 6, 10, 14, 2, 7, 11, 15, 3]
+  # s2r[i] = "real의 i번째 자리에 들어갈 sim index" 
 
   # Joint definitions (sim order)
   # ROM values from URDF (kistar_hand.urdf)
@@ -21,28 +22,28 @@ robot_config:
       home_position_rad: 0.0
       rom_min_rad: -0.261799      # -15 deg
       rom_max_rad: 0.261799       # +15 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "index_joint_1"       # MCP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "index_joint_2"       # PIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "index_joint_3"       # DIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     # Middle finger
@@ -50,28 +51,28 @@ robot_config:
       home_position_rad: 0.0
       rom_min_rad: -0.261799      # -15 deg
       rom_max_rad: 0.261799       # +15 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "middle_joint_1"      # MCP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "middle_joint_2"      # PIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "middle_joint_3"      # DIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     # Ring finger
@@ -79,28 +80,28 @@ robot_config:
       home_position_rad: 0.0
       rom_min_rad: -0.261799      # -15 deg
       rom_max_rad: 0.261799       # +15 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "ring_joint_1"        # MCP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "ring_joint_2"        # PIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "ring_joint_3"        # DIP flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     # Thumb
@@ -108,28 +109,28 @@ robot_config:
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "thumb_joint_1"       # thumb opposition
       home_position_rad: 0.0
       rom_min_rad: -1.5708        # -90 deg
       rom_max_rad: 1.5708         # +90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "thumb_joint_2"       # thumb flexion
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
     - name: "thumb_joint_3"       # thumb DIP
       home_position_rad: 0.0
       rom_min_rad: 0.0
       rom_max_rad: 1.5708         # 90 deg
-      Kp_search_range: [0.5, 20.0]
+      Kp_search_range: [0.01, 20.0]
       Kd_search_range: [0.01, 2.0]
 
   # Trajectory generation parameters
@@ -149,13 +150,11 @@ robot_config:
 
   # Real robot communication
   real_robot:
-    server_ip: "IP"
-    udp_port: PORT
+    server_ip: "192.168.1.250"
+    udp_port: 12345
     frame_interval_ms: 15
-    # Encoder conversion: raw_value * scale_factor / PI * SCALE_FACTOR
-    encoder_scale_factor: 4096
-    encoder_scale_factor2: 2.145
-    encoder_scale_factor3: 1.1
+    # Encoder conversion: raw_value * scale_factor / PI 
+    encoder_scale_factor: 8192.0
     joint_angle_scale: 0.000383495  # 1/8192 * pi
 
   # Current simulation PD settings (baseline)

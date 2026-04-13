@@ -186,6 +186,39 @@ class CalibSceneCfg(InteractiveSceneCfg):
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def build_joint_mapping(config_joint_names: list[str], sim_joint_names: list[str]):
+    """Build mapping between config joint order and sim joint order.
+
+    Config order: index_0~3, middle_0~3, ring_0~3, thumb_0~3 (finger-grouped)
+    Sim order:    may differ (joint-number-grouped)
+    """
+    config_to_sim = []
+    for name in config_joint_names:
+        if name in sim_joint_names:
+            config_to_sim.append(sim_joint_names.index(name))
+        else:
+            raise ValueError(f"Config joint '{name}' not found in sim: {sim_joint_names}")
+    sim_to_config = []
+    for name in sim_joint_names:
+        if name in config_joint_names:
+            sim_to_config.append(config_joint_names.index(name))
+        else:
+            raise ValueError(f"Sim joint '{name}' not found in config: {config_joint_names}")
+    return config_to_sim, sim_to_config
+
+
+def remap_to_order(data: np.ndarray, mapping: list[int]) -> np.ndarray:
+    """Remap joint data using index mapping. mapping[src_idx] = dst_idx."""
+    result = np.zeros_like(data)
+    if data.ndim == 1:
+        for src, dst in enumerate(mapping):
+            result[dst] = data[src]
+    else:
+        for src, dst in enumerate(mapping):
+            result[:, dst] = data[:, src]
+    return result
+
+
 def run_simulation(
     trajectory: np.ndarray,
     kp_list: list[float],
@@ -196,10 +229,12 @@ def run_simulation(
     sim_dt: float,
     control_dt: float,
     device: str,
+    config_joint_names: list[str] | None = None,
 ) -> dict:
     """
     Run simulation with given trajectory and PD gains.
-    Returns dict with recorded data.
+    trajectory and kp/kd are in config order; remapped to sim order internally.
+    Returns dict with recorded data in config order.
     """
     n_frames, n_joints = trajectory.shape
     steps_per_control = max(1, int(control_dt / sim_dt))
@@ -216,34 +251,52 @@ def run_simulation(
     sim = sim_utils.SimulationContext(sim_cfg)
 
     scene_cfg = CalibSceneCfg(num_envs=1, env_spacing=2.0)
-    # Dynamically add hand to scene config
     scene_cfg.hand = hand_cfg
     scene = InteractiveScene(scene_cfg)
 
     hand: Articulation = scene["hand"]
 
-    # Reset
     sim.reset()
     scene.reset()
 
-    # Set per-joint PD gains if they differ across joints
-    kp_tensor = torch.tensor(kp_list, dtype=torch.float32, device=device).unsqueeze(0)
-    kd_tensor = torch.tensor(kd_list, dtype=torch.float32, device=device).unsqueeze(0)
+    # Build joint mapping (config order <-> sim order)
+    sim_joint_names = list(hand.joint_names)
+    if config_joint_names is None:
+        config_joint_names = sim_joint_names
+    config_to_sim, sim_to_config = build_joint_mapping(config_joint_names, sim_joint_names)
+    needs_remap = config_to_sim != list(range(n_joints))
 
-    # Apply per-joint gains through the actuator model
-    # Isaac Lab stores gains in the actuator's computed parameters
-    if hasattr(hand.actuators["fingers"], "_stiffness"):
-        hand.actuators["fingers"]._stiffness = kp_tensor.expand(1, n_joints)
-    if hasattr(hand.actuators["fingers"], "_damping"):
-        hand.actuators["fingers"]._damping = kd_tensor.expand(1, n_joints)
+    print(f"[sim] Sim joint names:    {sim_joint_names}")
+    print(f"[sim] Config joint names: {config_joint_names}")
+    print(f"[sim] Needs remapping:    {needs_remap}")
+    if needs_remap:
+        print(f"[sim] config_to_sim: {config_to_sim}")
 
-    print(f"[sim] Joint names: {hand.joint_names}")
-    print(f"[sim] Kp: {kp_list}")
-    print(f"[sim] Kd: {kd_list}")
+    # Remap trajectory and PD gains from config order to sim order
+    if needs_remap:
+        traj_sim = remap_to_order(trajectory, config_to_sim)
+        kp_sim = [0.0] * n_joints
+        kd_sim = [0.0] * n_joints
+        for ci, si in enumerate(config_to_sim):
+            kp_sim[si] = kp_list[ci]
+            kd_sim[si] = kd_list[ci]
+    else:
+        traj_sim = trajectory
+        kp_sim = list(kp_list)
+        kd_sim = list(kd_list)
+
+    # Set per-joint PD gains directly into PhysX (not just actuator buffers)
+    kp_tensor = torch.tensor([kp_sim], dtype=torch.float32, device=device)
+    kd_tensor = torch.tensor([kd_sim], dtype=torch.float32, device=device)
+    hand.write_joint_stiffness_to_sim(kp_tensor)
+    hand.write_joint_damping_to_sim(kd_tensor)
+
+    print(f"[sim] Kp (sim order): {kp_sim}")
+    print(f"[sim] Kd (sim order): {kd_sim}")
     print(f"[sim] Steps per control: {steps_per_control}")
     print(f"[sim] Total frames: {n_frames}")
 
-    # Storage
+    # Storage (sim order)
     recorded_target = np.zeros((n_frames, n_joints), dtype=np.float32)
     recorded_actual_pos = np.zeros((n_frames, n_joints), dtype=np.float32)
     recorded_actual_vel = np.zeros((n_frames, n_joints), dtype=np.float32)
@@ -251,21 +304,18 @@ def run_simulation(
 
     # Simulation loop
     for fi in range(n_frames):
-        # Set target joint position
         target = torch.tensor(
-            trajectory[fi].reshape(1, -1), dtype=torch.float32, device=device
+            traj_sim[fi].reshape(1, -1), dtype=torch.float32, device=device
         )
         hand.set_joint_position_target(target)
 
-        # Step physics
         for _ in range(steps_per_control):
             scene.write_data_to_sim()
             sim.step()
             scene.update(sim_dt)
 
-        # Record
         hand.update(sim_dt)
-        recorded_target[fi] = trajectory[fi]
+        recorded_target[fi] = traj_sim[fi]
         recorded_actual_pos[fi] = hand.data.joint_pos[0].cpu().numpy()
         recorded_actual_vel[fi] = hand.data.joint_vel[0].cpu().numpy()
         if hand.data.applied_torque is not None:
@@ -278,6 +328,13 @@ def run_simulation(
                 f"max_err={np.degrees(pos_err.max()):.2f}deg | "
                 f"mean_err={np.degrees(pos_err.mean()):.2f}deg"
             )
+
+    # Remap output back to config order
+    if needs_remap:
+        recorded_target = remap_to_order(recorded_target, sim_to_config)
+        recorded_actual_pos = remap_to_order(recorded_actual_pos, sim_to_config)
+        recorded_actual_vel = remap_to_order(recorded_actual_vel, sim_to_config)
+        recorded_actual_torque = remap_to_order(recorded_actual_torque, sim_to_config)
 
     return {
         "target_position": recorded_target,
@@ -347,9 +404,11 @@ def main():
 
     # Run simulation
     device = args_cli.device or "cuda:0"
+    config_joint_names = [j["name"] for j in robot_cfg["joints"]]
     sim_data = run_simulation(
         trajectory, kp_list, kd_list, friction, effort, vel,
         args_cli.sim_dt, args_cli.control_dt, device,
+        config_joint_names=config_joint_names,
     )
 
     # Save

@@ -49,10 +49,10 @@ def load_trajectory(hdf5_path: str) -> tuple[np.ndarray, dict]:
     return target_pos, metadata
 
 
-def rad_to_encoder(rad_values: np.ndarray, scale1: float, scale2: float, scale3: float) -> np.ndarray:
+def rad_to_encoder(rad_values: np.ndarray, scale1: float) -> np.ndarray:
     """Convert radians to encoder int16 values (matching real_robot_move.cpp)."""
     # processed_data = (raw_data * SCALE_FACTOR * SCALE_FACTOR2 * SCALE_FACTOR3) / PI
-    return (rad_values * scale1 * scale2 * scale3 / np.pi).astype(np.int16)
+    return (rad_values * scale1 / np.pi).astype(np.int16)
 
 
 def encoder_to_rad(encoder_values: np.ndarray, joint_angle_scale: float) -> np.ndarray:
@@ -60,14 +60,18 @@ def encoder_to_rad(encoder_values: np.ndarray, joint_angle_scale: float) -> np.n
     return encoder_values * joint_angle_scale
 
 
-def remap_sim_to_real(sim_joints: np.ndarray, s2r: list[int]) -> np.ndarray:
-    """Remap joint order from simulation to real robot convention."""
-    return sim_joints[..., s2r]
+def remap_config_to_real(config_joints: np.ndarray, c2r: list[int]) -> np.ndarray:
+    """Remap joint order from config/YAML order to real robot firmware order.
+    real_data[..., i] = config_data[..., c2r[i]]
+    """
+    return config_joints[..., c2r]
 
 
-def remap_real_to_sim(real_joints: np.ndarray, r2s: list[int]) -> np.ndarray:
-    """Remap joint order from real robot to simulation convention."""
-    return real_joints[..., r2s]
+def remap_real_to_config(real_joints: np.ndarray, r2c: list[int]) -> np.ndarray:
+    """Remap joint order from real robot firmware order to config/YAML order.
+    config_data[..., i] = real_data[..., r2c[i]]
+    """
+    return real_joints[..., r2c]
 
 
 def collect_single_trial(
@@ -86,17 +90,16 @@ def collect_single_trial(
     udp_port = robot_cfg["real_robot"]["udp_port"]
     frame_interval_ms = robot_cfg["real_robot"]["frame_interval_ms"]
     scale1 = robot_cfg["real_robot"]["encoder_scale_factor"]
-    scale2 = robot_cfg["real_robot"]["encoder_scale_factor2"]
-    scale3 = robot_cfg["real_robot"]["encoder_scale_factor3"]
-    s2r = robot_cfg["joint_remapping"]["s2r"]
-    r2s = robot_cfg["joint_remapping"]["r2s"]
+    c2r = robot_cfg["joint_remapping"]["c2r"]
+    r2c = robot_cfg["joint_remapping"]["r2c"]
     ja_scale = robot_cfg["real_robot"]["joint_angle_scale"]
 
-    # Remap target from sim order to real order
-    target_real_order = remap_sim_to_real(target_trajectory, s2r)
+    # Trajectory HDF5 is in **config** order. Remap to real firmware order
+    # before encoding into the UDP message.
+    target_real_order = remap_config_to_real(target_trajectory, c2r)
 
     # Convert to encoder values
-    target_encoder = rad_to_encoder(target_real_order, scale1, scale2, scale3)
+    target_encoder = rad_to_encoder(target_real_order, scale1)
 
     # Setup UDP socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -168,11 +171,16 @@ def collect_single_trial(
         tp = np.array(row[111:123], dtype=np.float32) if len(row) >= 123 else np.zeros(12, dtype=np.float32)
         tq = np.array(row[123:139], dtype=np.float32) if len(row) >= 139 else np.zeros(16, dtype=np.float32)
 
-        # Remap joint_angle from real order to sim order
-        ja_sim = remap_real_to_sim(ja, r2s)
+        # Firmware returns joint_angle as raw encoder counts. Scale to radians.
+        ja_rad = encoder_to_rad(ja, ja_scale)
 
-        received_joint_angle.append(ja_sim)
-        received_joint_current.append(remap_real_to_sim(jc, r2s))
+        # Remap joint_angle / joint_current from real firmware order back to
+        # config order so everything saved in the HDF5 is in config order.
+        ja_config = remap_real_to_config(ja_rad, r2c)
+        jc_config = remap_real_to_config(jc, r2c)
+
+        received_joint_angle.append(ja_config)
+        received_joint_current.append(jc_config)
         received_ft.append(ft)
         received_contact.append(ct)
         received_obj_pose.append(op)
@@ -180,7 +188,7 @@ def collect_single_trial(
         received_tip_quat.append(tq)
         send_times.append(send_time)
         recv_times.append(recv_time)
-        target_positions_sent.append(target_trajectory[i])  # in sim order
+        target_positions_sent.append(target_trajectory[i])  # in config order
 
         if verbose and (i % 500 == 0 or i == n_frames - 1):
             elapsed = recv_time - send_time
@@ -223,6 +231,8 @@ def save_collected_data(
     with h5py.File(filepath, "w") as f:
         f.attrs["collection_time"] = datetime.now().isoformat()
         f.attrs["n_trials"] = len(trials)
+        f.attrs["joint_order"] = "config"  # target/actual in robot_config.yaml joints order
+        f.attrs["joint_names"] = [j["name"] for j in robot_cfg["joints"]]
         for k, v in trajectory_metadata.items():
             try:
                 f.attrs[f"trajectory_{k}"] = v
