@@ -221,9 +221,14 @@ def generate_sine_trajectory(
     """
     Generate single-joint sinusoidal sweep trajectory.
 
-    For each joint, for each frequency:
-      target[i](t) = home[i] + A * sin(2*pi*f*t)
-      duration = max(min_cycles/f, min_duration)
+    For each joint, the sine oscillates around **ROM center** (not home),
+    so all joints (including flexion joints with home=rom_min) actually move.
+    A smooth ramp transitions home → center before the sine, and center → home
+    after all frequencies are swept.
+
+      center  = (rom_min + rom_max) / 2
+      amp     = min(ROM * sine_amplitude_ratio, rom_max - center, center - rom_min)
+      sine(t) = center + amp * sin(2*pi*f*t)
     """
     dt = 1.0 / rate_hz
     n_joints = len(joints)
@@ -239,52 +244,63 @@ def generate_sine_trajectory(
         "segments": [],
     }
 
+    n_settle = int(params.settle_time_s * rate_hz)
+    n_ramp = n_settle  # reuse settle_time as ramp duration
+
     for ji in joint_indices:
         jcfg = joints[ji]
-        amplitude = jcfg.rom * params.sine_amplitude_ratio
+        # Sine centered at ROM middle so flexion joints can oscillate
+        center = (jcfg.rom_min + jcfg.rom_max) / 2.0
+        max_amp = min(jcfg.rom_max - center, center - jcfg.rom_min)
+        amplitude = min(jcfg.rom * params.sine_amplitude_ratio, max_amp)
 
-        # Clamp amplitude so the sine stays within ROM
-        max_amp_up = jcfg.rom_max - jcfg.home_rad
-        max_amp_down = jcfg.home_rad - jcfg.rom_min
-        amplitude = min(amplitude, max_amp_up, max_amp_down)
+        metadata["joints_tested"].append({
+            "index": ji, "name": jcfg.name,
+            "center_rad": float(center),
+            "amplitude_rad": float(amplitude),
+        })
 
-        metadata["joints_tested"].append(
-            {"index": ji, "name": jcfg.name, "amplitude_rad": float(amplitude)}
-        )
-
-        # Initial settle
-        n_settle = int(params.settle_time_s * rate_hz)
+        # 1. Initial settle at home
         settle = np.tile(home, (n_settle, 1))
         segments.append(settle)
         metadata["segments"].append(
-            {"joint": ji, "freq": 0, "phase": "initial_settle", "frames": n_settle}
-        )
+            {"joint": ji, "freq": 0, "phase": "initial_settle", "frames": n_settle})
 
+        # 2. Ramp home → center for this joint (others stay at home)
+        ramp = np.tile(home, (n_ramp, 1))
+        ramp[:, ji] = np.linspace(jcfg.home_rad, center, n_ramp)
+        segments.append(ramp)
+        metadata["segments"].append(
+            {"joint": ji, "freq": 0, "phase": "ramp_to_center", "frames": n_ramp})
+
+        # 3. Sine sweep at each frequency (all other joints stay at home)
         for freq in params.sine_frequencies_hz:
             duration = max(params.min_sine_cycles / freq, params.min_sine_duration_s)
             n_frames = int(duration * rate_hz)
             t = np.arange(n_frames) * dt
 
             sine_seg = np.tile(home, (n_frames, 1))
-            sine_seg[:, ji] = jcfg.home_rad + amplitude * np.sin(2 * np.pi * freq * t)
+            sine_seg[:, ji] = center + amplitude * np.sin(2 * np.pi * freq * t)
 
             segments.append(sine_seg)
-            metadata["segments"].append(
-                {
-                    "joint": ji,
-                    "freq": freq,
-                    "phase": "sine",
-                    "frames": n_frames,
-                    "duration_s": float(duration),
-                }
-            )
+            metadata["segments"].append({
+                "joint": ji, "freq": freq, "phase": "sine",
+                "frames": n_frames, "duration_s": float(duration),
+            })
 
-            # Rest between frequencies
+            # Rest at center (not home — avoid repeated jumps)
             rest = np.tile(home, (n_settle, 1))
+            rest[:, ji] = center
             segments.append(rest)
             metadata["segments"].append(
-                {"joint": ji, "freq": freq, "phase": "rest", "frames": n_settle}
-            )
+                {"joint": ji, "freq": freq, "phase": "rest_at_center", "frames": n_settle})
+
+        # 4. Ramp center → home
+        ramp_back = np.tile(home, (n_ramp, 1))
+        ramp_back[:, ji] = np.linspace(center, jcfg.home_rad, n_ramp)
+        segments.append(ramp_back)
+        metadata["segments"].append(
+            {"joint": ji, "freq": 0, "phase": "ramp_to_home", "frames": n_ramp})
 
     trajectory = np.concatenate(segments, axis=0)
     return trajectory, metadata

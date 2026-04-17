@@ -43,8 +43,11 @@ parser.add_argument("--pd_json", type=str, default=None, help="JSON file with Kp
 parser.add_argument("--friction", type=float, default=None, help="Joint friction")
 parser.add_argument("--effort_limit", type=float, default=None, help="Effort limit")
 parser.add_argument("--velocity_limit", type=float, default=None, help="Velocity limit")
+parser.add_argument("--armature_per_joint", type=float, nargs=16, default=None,
+                    help="Per-joint armature (16 values, config order)")
 parser.add_argument("--sim_dt", type=float, default=1.0 / 120.0, help="Simulation dt")
-parser.add_argument("--control_dt", type=float, default=0.01, help="Control dt (target update interval)")
+parser.add_argument("--control_dt", type=float, default=1.0 / 60.0,
+                    help="Control dt (target update interval). Default 1/60s to match real robot rate.")
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -230,6 +233,7 @@ def run_simulation(
     control_dt: float,
     device: str,
     config_joint_names: list[str] | None = None,
+    armature_list: list[float] | None = None,
 ) -> dict:
     """
     Run simulation with given trajectory and PD gains.
@@ -290,6 +294,21 @@ def run_simulation(
     kd_tensor = torch.tensor([kd_sim], dtype=torch.float32, device=device)
     hand.write_joint_stiffness_to_sim(kp_tensor)
     hand.write_joint_damping_to_sim(kd_tensor)
+
+    # Armature (if specified) — remap config→sim
+    if armature_list is not None:
+        if needs_remap:
+            arm_sim = [0.0] * n_joints
+            for ci, si in enumerate(config_to_sim):
+                arm_sim[si] = armature_list[ci]
+        else:
+            arm_sim = list(armature_list)
+        try:
+            hand.write_joint_armature_to_sim(
+                torch.tensor([arm_sim], dtype=torch.float32, device=device))
+            print(f"[sim] Armature (sim order): {arm_sim}")
+        except Exception as e:
+            print(f"[sim] [WARN] armature write failed: {e}")
 
     print(f"[sim] Kp (sim order): {kp_sim}")
     print(f"[sim] Kd (sim order): {kd_sim}")
@@ -405,10 +424,12 @@ def main():
     # Run simulation
     device = args_cli.device or "cuda:0"
     config_joint_names = [j["name"] for j in robot_cfg["joints"]]
+    arm_list = list(args_cli.armature_per_joint) if args_cli.armature_per_joint else None
     sim_data = run_simulation(
         trajectory, kp_list, kd_list, friction, effort, vel,
         args_cli.sim_dt, args_cli.control_dt, device,
         config_joint_names=config_joint_names,
+        armature_list=arm_list,
     )
 
     # Save
@@ -427,4 +448,8 @@ def main():
 
 if __name__ == "__main__":
     main()
-    simulation_app.close()
+    # simulation_app.close() is known to hang — force exit instead so
+    # sequential pipelines can move on to the next sim.
+    import os as _os
+    _os.sync()
+    _os._exit(0)

@@ -42,7 +42,8 @@ parser.add_argument("--n_grid", type=int, default=10, help="Grid resolution per 
 parser.add_argument("--max_seg_frames", type=int, default=500, help="Max frames per segment")
 parser.add_argument("--joints", type=int, nargs="*", default=None)
 parser.add_argument("--sim_dt", type=float, default=1.0 / 120.0)
-parser.add_argument("--control_dt", type=float, default=0.01)
+parser.add_argument("--control_dt", type=float, default=1.0 / 60.0,
+                    help="Control dt (match real robot rate: ~16.67ms)")
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
